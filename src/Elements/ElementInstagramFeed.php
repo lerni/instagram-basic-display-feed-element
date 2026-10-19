@@ -280,6 +280,8 @@ class ElementInstagramFeed extends BaseElement implements Flushable
             $r = $cache->get($cacheKey);
         }
 
+        $this->extend('updateInstagramFeed', $r);
+
         return $r;
     }
 
