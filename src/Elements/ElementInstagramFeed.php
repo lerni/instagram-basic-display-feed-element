@@ -19,12 +19,12 @@ use SilverStripe\Core\Injector\Injector;
 use DNADesign\Elemental\Models\BaseElement;
 use SilverStripe\Forms\GridField\GridField;
 use Kraftausdruck\InstagramFeed\Models\InstaAuthObj;
-use SilverStripe\Forms\GridField\GridFieldConfig_Base;
-use SilverStripe\Forms\GridField\GridFieldDataColumns;
-use SilverStripe\Forms\GridField\GridFieldDeleteAction;
 use SilverStripe\Forms\GridField\GridFieldDetailForm;
 use SilverStripe\Forms\GridField\GridFieldEditButton;
+use SilverStripe\Forms\GridField\GridFieldConfig_Base;
+use SilverStripe\Forms\GridField\GridFieldDataColumns;
 use SilverStripe\Forms\GridField\GridFieldAddNewButton;
+use SilverStripe\Forms\GridField\GridFieldDeleteAction;
 use SilverStripe\Forms\GridField\GridFieldFilterHeader;
 use Kraftausdruck\InstagramFeed\Control\InstaAuthController;
 
@@ -53,6 +53,12 @@ class ElementInstagramFeed extends BaseElement implements Flushable
     private static $inline_editable = false;
 
     private static $refresh_token_just_in_live_env = true;
+
+    private static int $connect_timeout = 3000;
+
+    private static int $timeout = 5000;
+
+    private static int $error_cache_lifetime = 180;
 
     public function getCMSFields()
     {
@@ -163,11 +169,15 @@ class ElementInstagramFeed extends BaseElement implements Flushable
         $appSecret = Environment::getEnv('KRAFT_INSTAFEED_APP_SECRET') ?: ($instaCredentials['appSecret'] ?? '');
         $redirectUri = InstaAuthController::getAuthControllerRoute();
 
-        return new Instagram([
+        $instagram = new Instagram([
             'appId' => $appId,
             'appSecret' => $appSecret,
             'redirectUri' => $redirectUri,
         ]);
+        $instagram->setConnectTimeout((int) $this->config()->get('connect_timeout'));
+        $instagram->setTimeout((int) $this->config()->get('timeout'));
+
+        return $instagram;
     }
 
     public function getLoginURL(): string
@@ -222,65 +232,69 @@ class ElementInstagramFeed extends BaseElement implements Flushable
 
     public function getInstagramFeed(): ArrayData
     {
-        $cacheKey = crc32(implode([$this->ID, $this->LastEdited, InstaAuthObj::get()->max('LastEdited')]));
+        $cacheKey = (string) crc32(implode([$this->ID, $this->LastEdited, InstaAuthObj::get()->max('LastEdited')]));
+        $staleKey = $cacheKey . '_stale';
         $cache = Injector::inst()->get(CacheInterface::class . '.InstagramCache');
 
-        $r = ArrayData::create();
-
-        if (!$cache->has($cacheKey)) {
-
-            $instagram = $this->InstagramInstance();
-
-            if ($LatestToken = $this->getLatestToken()) {
-                try {
-                    $instagram->setAccessToken($LatestToken);
-                    $media = $instagram->getUserMedia($id = 'me', $this->Limit);
-
-                    $mediaArrayList = ArrayList::create();
-                    if (property_exists($media, 'data')) {
-                        foreach ($media->data as $mediaItem) {
-
-                            $mediaObjt = ArrayData::create();
-
-                            foreach ($mediaItem as $key => $value) {
-                                if (is_string($key) && is_string($value)) {
-                                    $mediaObjt->{$key} = $value;
-                                }
-                            }
-
-                            if (property_exists($mediaItem, 'children') && count($mediaItem->children->data)) {
-                                $mediaChildrenArray = json_decode(json_encode($mediaItem->children->data), true); // object2array through json
-                                $mediaChildrenArrayList = ArrayList::create($mediaChildrenArray);
-                                $mediaObjt->Children = $mediaChildrenArrayList;
-                            }
-                            $mediaArrayList->push($mediaObjt);
-                        }
-
-                        $profile = $instagram->getUserProfile();
-                        $profileArray = json_decode(json_encode($profile), true); // object2array through json
-                        $profileArrayData = ArrayData::create($profileArray);
-
-                        $r->Media = $mediaArrayList;
-                        $r->Profile = $profileArrayData;
-                    } else {
-                        Injector::inst()->get(LoggerInterface::class)->info('unexpected Instagram-API response!' . json_encode($media));
-                        $cacheKey = $this->errorCacheKey();
-                    }
-                } catch (Exception $e) {
-                    Injector::inst()->get(LoggerInterface::class)->error('Instagram API call failed: ' . $e->getMessage());
-                    $cacheKey = $this->errorCacheKey();
-                }
-                $cache->set($cacheKey, $r);
-            } else {
-                Injector::inst()->get(LoggerInterface::class)->info('No valid Instagram token available');
-                $cacheKey = $this->errorCacheKey();
-                $cache->set($cacheKey, $r);
-            }
-        } else {
-            $r = $cache->get($cacheKey);
+        if ($cache->has($cacheKey)) {
+            return $cache->get($cacheKey);
         }
 
-        $this->extend('updateInstagramFeed', $r);
+        $r = ArrayData::create();
+        $ttl = null;
+        $errorTtl = (int) $this->config()->get('error_cache_lifetime');
+        $instagram = $this->InstagramInstance();
+
+        if ($LatestToken = $this->getLatestToken()) {
+            try {
+                $instagram->setAccessToken($LatestToken);
+                $media = $instagram->getUserMedia($id = 'me', $this->Limit);
+
+                $mediaArrayList = ArrayList::create();
+                if (property_exists($media, 'data')) {
+                    foreach ($media->data as $mediaItem) {
+
+                        $mediaObjt = ArrayData::create();
+
+                        foreach ($mediaItem as $key => $value) {
+                            if (is_string($key) && is_string($value)) {
+                                $mediaObjt->{$key} = $value;
+                            }
+                        }
+
+                        if (property_exists($mediaItem, 'children') && count($mediaItem->children->data)) {
+                            $mediaChildrenArray = json_decode(json_encode($mediaItem->children->data), true); // object2array through json
+                            $mediaChildrenArrayList = ArrayList::create($mediaChildrenArray);
+                            $mediaObjt->Children = $mediaChildrenArrayList;
+                        }
+                        $mediaArrayList->push($mediaObjt);
+                    }
+
+                    $profile = $instagram->getUserProfile();
+                    $profileArray = json_decode(json_encode($profile), true); // object2array through json
+                    $profileArrayData = ArrayData::create($profileArray);
+
+                    $r->Media = $mediaArrayList;
+                    $r->Profile = $profileArrayData;
+                    $cache->set($staleKey, $r, 604800);
+                } else {
+                    Injector::inst()->get(LoggerInterface::class)->info('unexpected Instagram-API response!' . json_encode($media));
+                    $ttl = $errorTtl;
+                }
+            } catch (Exception $e) {
+                Injector::inst()->get(LoggerInterface::class)->error('Instagram API call failed: ' . $e->getMessage());
+                $ttl = $errorTtl;
+            }
+        } else {
+            Injector::inst()->get(LoggerInterface::class)->info('No valid Instagram token available');
+            $ttl = $errorTtl;
+        }
+
+        if ($ttl !== null && $cache->has($staleKey)) {
+            $r = $cache->get($staleKey);
+        }
+
+        $cache->set($cacheKey, $r, $ttl);
 
         return $r;
     }
@@ -293,13 +307,5 @@ class ElementInstagramFeed extends BaseElement implements Flushable
     public function getType(): string
     {
         return _t(self::class . '.NAME', 'Instagram Feed');
-    }
-
-    // short cache lifetime on unexpected response,
-    // prevents API hammering on every request
-    public function errorCacheKey(): int
-    {
-        // Returns a new number every x minutes
-        return (int)(time() / 60 / 3);
     }
 }
