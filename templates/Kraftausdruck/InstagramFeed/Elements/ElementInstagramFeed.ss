@@ -16,11 +16,11 @@
 						<a class="swiper-slide $media_type.LowerCase" href="$permalink?img_index={$SortOrder}" target="_blank" rel="noopener" aria-label="<% if $Up.caption %>$Up.caption.LimitCharacters(80)<% else %><%t Kraftausdruck\InstagramFeed\Elements\ElementInstagramFeed.OpenOnInstagram 'Open on Instagram' %><% end_if %>">
 							<figure>
 								<% if $media_type == "VIDEO" %>
-									<video muted poster="$thumbnail_url" autoplay loop playsinline>
+									<video muted poster="$ThumbnailFile.ScaleMaxHeight(1000).URL" autoplay loop playsinline>
 										<source src="$media_url" type="video/mp4">
 									</video>
 								<% else_if $media_type == "IMAGE" %>
-									<img loading="lazy" src="$media_url" alt="$Up.caption" />
+									<img loading="lazy" width="$MediaFile.ScaleMaxHeight(500).Width()" height="$MediaFile.ScaleMaxHeight(500).Height()" src="$MediaFile.ScaleMaxHeight(500).URL" srcset="$MediaFile.ScaleMaxHeight(500).URL 1x, $MediaFile.ScaleMaxHeight(1000).URL 2x" alt="$Up.caption" />
 								<% end_if %>
 								<figcaption>
 									{$Up.caption}
@@ -39,11 +39,11 @@
 				    <a class="swiper-slide $media_type.LowerCase" href="$permalink" target="_blank" rel="noopener" aria-label="<% if $caption %>$caption.LimitCharacters(80)<% else %><%t Kraftausdruck\InstagramFeed\Elements\ElementInstagramFeed.OpenOnInstagram 'Open on Instagram' %><% end_if %>">
 						<figure>
 							<% if $media_type == "VIDEO" %>
-								<video muted poster="$thumbnail_url" autoplay loop playsinline>
+								<video muted poster="$ThumbnailFile.ScaleMaxHeight(1000).URL" autoplay loop playsinline>
 									<source src="$media_url" type="video/mp4">
 								</video>
 							<% else_if $media_type == "IMAGE" %>
-								<img loading="lazy" src="$media_url" alt="$caption" />
+								<img loading="lazy" width="$MediaFile.ScaleMaxHeight(500).Width()" height="$MediaFile.ScaleMaxHeight(500).Height()" src="$MediaFile.ScaleMaxHeight(500).URL" srcset="$MediaFile.ScaleMaxHeight(500).URL 1x, $MediaFile.ScaleMaxHeight(1000).URL 2x" alt="$caption" />
 							<% end_if %>
 							<figcaption>{$caption}<span data-icon="instagram"></span></figcaption>
 						</figure>

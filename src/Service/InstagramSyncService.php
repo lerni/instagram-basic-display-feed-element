@@ -12,6 +12,7 @@ use SilverStripe\Control\Director;
 use SilverStripe\Core\Injector\Injector;
 use SilverStripe\Core\Config\Configurable;
 use SilverStripe\Core\Injector\Injectable;
+use SilverStripe\AssetAdmin\Controller\AssetAdmin;
 use Kraftausdruck\InstagramFeed\Models\InstaPost;
 use Kraftausdruck\InstagramFeed\Models\InstaAuthObj;
 use Kraftausdruck\InstagramFeed\Elements\ElementInstagramFeed;
@@ -474,11 +475,21 @@ class InstagramSyncService
             $targetPath = $folderName . '/' . $baseName . '.' . $ext;
 
             /** @var File $file */
-            $file = $existingFile ?: $fileClass::create();
+            // Reuse the record at the target path; each next would be renamed "-vN".
+            $file = $existingFile ?: File::find($targetPath) ?: $fileClass::create();
             $file->setFromLocalFile($tmpFile, $targetPath);
             $file->IsInstagramFeedAsset = true;
             $file->write();
             $file->publishSingle();
+
+            // The CMS file list only shows thumbnails that already exist (they are normally created on upload).
+            if ($file instanceof Image) {
+                try {
+                    AssetAdmin::singleton()->generateThumbnails($file);
+                } catch (Throwable $e) {
+                    $this->logger()->warning('Thumbnail generation failed for ' . $targetPath . ': ' . $e->getMessage());
+                }
+            }
 
             return $file;
         } finally {
