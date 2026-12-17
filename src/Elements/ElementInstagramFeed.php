@@ -2,22 +2,16 @@
 
 namespace Kraftausdruck\InstagramFeed\Elements;
 
-use Exception;
-use Psr\Log\LoggerInterface;
-use SilverStripe\Core\Flushable;
 use SilverStripe\Forms\TextField;
 use SilverStripe\Model\ArrayData;
-use SilverStripe\Control\Director;
 use SilverStripe\Core\Environment;
-use Psr\SimpleCache\CacheInterface;
 use SilverStripe\Forms\HeaderField;
-use EspressoDev\Instagram\Instagram;
 use SilverStripe\Core\Config\Config;
 use SilverStripe\Forms\LiteralField;
 use SilverStripe\Model\List\ArrayList;
-use SilverStripe\Core\Injector\Injector;
 use DNADesign\Elemental\Models\BaseElement;
 use SilverStripe\Forms\GridField\GridField;
+use Kraftausdruck\InstagramFeed\Models\InstaPost;
 use Kraftausdruck\InstagramFeed\Models\InstaAuthObj;
 use SilverStripe\Forms\GridField\GridFieldDetailForm;
 use SilverStripe\Forms\GridField\GridFieldEditButton;
@@ -27,8 +21,9 @@ use SilverStripe\Forms\GridField\GridFieldAddNewButton;
 use SilverStripe\Forms\GridField\GridFieldDeleteAction;
 use SilverStripe\Forms\GridField\GridFieldFilterHeader;
 use Kraftausdruck\InstagramFeed\Control\InstaAuthController;
+use Kraftausdruck\InstagramFeed\Service\InstagramApiClient;
 
-class ElementInstagramFeed extends BaseElement implements Flushable
+class ElementInstagramFeed extends BaseElement
 {
     private static $db = [
         'HTML' => 'HTMLText',
@@ -51,14 +46,6 @@ class ElementInstagramFeed extends BaseElement implements Flushable
     ];
 
     private static $inline_editable = false;
-
-    private static $refresh_token_just_in_live_env = true;
-
-    private static int $connect_timeout = 3000;
-
-    private static int $timeout = 5000;
-
-    private static int $error_cache_lifetime = 180;
 
     public function getCMSFields()
     {
@@ -121,187 +108,94 @@ class ElementInstagramFeed extends BaseElement implements Flushable
         );
         $InstaAuthObjGridFieldConfig->removeComponentsByType(GridFieldFilterHeader::class);
 
+        // Always offered: Instagram may revoke a token before its calculated expiry.
+        $client = InstagramApiClient::fromConfig();
+        $scopes = (array) Config::inst()->get(InstaAuthController::class, 'scopes');
 
-        if (!$this->getLatestToken()) {
-            $instagram = $this->InstagramInstance();
+        $loginField = LiteralField::create(
+            'getLoginURL',
+            '<p>' . _t(self::class . '.LOGINURLDESCRIPTION', 'Generate a API token with the link below') . '</p>'
+            . '<a href="' . $client->getLoginUrl($scopes) . '" target="_blank" rel="noopener" class="btn btn-primary">'
+            . _t(self::class . '.LOGINURLBUTTONLABEL', 'Login with Instagram')
+            . '</a>'
+            . '<p class="form__field-description">' . _t(
+                self::class . '.LOGINURLFIELDDESCRIPTION',
+                'Use the button above to set up an auth token automatically via the OAuth flow. '
+                . 'Alternatively, if no public endpoint is available (e.g. on a dev environment), '
+                . 'you can generate the token manually in the Facebook app and add it directly via the grid below.',
+            ) . '</p>',
+        );
+        $fields->addFieldToTab('Root.Settings', $loginField);
 
-            $loginField = LiteralField::create(
-                'getLoginURL',
-                '<p>' . _t(self::class . '.LOGINURLDESCRIPTION', 'Generate a API token with the link below') . '</p>'
-                . '<a href="' . $instagram->getLoginUrl() . '" target="_blank" rel="noopener" class="btn btn-primary">'
-                . _t(self::class . '.LOGINURLBUTTONLABEL', 'Login with Instagram')
-                . '</a>'
-                . '<p class="form__field-description">' . _t(
-                    self::class . '.LOGINURLFIELDDESCRIPTION',
-                    'Use the button above to set up an auth token automatically via the OAuth flow. '
-                    . 'Alternatively, if no public endpoint is available (e.g. on a dev environment), '
-                    . 'you can generate the token manually in the Facebook app and add it directly via the grid below.',
-                ) . '</p>',
-            );
-            $fields->addFieldToTab('Root.Settings', $loginField);
-
-            $InstaAuthObjGridFieldConfig->addComponent(GridFieldAddNewButton::create('toolbar-header-left'));
-        }
+        $InstaAuthObjGridFieldConfig->addComponent(GridFieldAddNewButton::create('toolbar-header-left'));
 
         $gridField = GridField::create('InstaAuthObj', _t(self::class . '.INSTAGRAMAUTHTOKENTITLE', 'Instagram Auth Token - latest one \'ll be used'), InstaAuthObj::get()->sort('LastEdited DESC'), $InstaAuthObjGridFieldConfig);
         $gridField->setDescription(_t(self::class . '.INSTAGRAMAUTHTOKENDESCRIPTION', 'You\'ll retrieve a link to generate a new Token if no one is present.'));
 
         $InstaAuthObjGridFieldConfig->getComponentByType(GridFieldDataColumns::class)->setDisplayFields([
+            'Username' => 'Username',
             'user_id' => 'User ID',
-            'Created' => 'Created',
+            'LastSynced' => 'Last synced',
             'LastEdited' => 'Updated',
             'LongLivedToken.LimitCharacters' => '60 days token',
         ]);
 
         $fields->addFieldToTab('Root.Settings', $gridField);
 
+        $postsConfig = GridFieldConfig_Base::create(20);
+        $postsConfig->addComponents(
+            new GridFieldDeleteAction(),
+            new GridFieldDetailForm(),
+        );
+        $postsGrid = GridField::create(
+            'SyncedInstaPosts',
+            _t(self::class . '.SYNCEDPOSTSTITLE', 'Synced Instagram Posts'),
+            InstaPost::get()->filter('ParentID', 0)->sort('Timestamp DESC, SortOrder ASC'),
+            $postsConfig,
+        );
+        $postsGrid->setDescription(_t(
+            self::class . '.SYNCEDPOSTSDESCRIPTION',
+            'Posts are synchronized via the CLI/BuildTask "tasks:instagram-sync" (use --purge to remove old posts).',
+        ));
+        $fields->addFieldToTab('Root.Posts', $postsGrid);
+
         return $fields;
-    }
-
-    private function InstagramInstance(): Instagram
-    {
-        $instaCredentials = [];
-        if (Config::inst()->exists(InstaAuthController::class, 'credentials')) {
-            $instaCredentials = Config::inst()->get(InstaAuthController::class, 'credentials');
-        }
-
-        $appId = Environment::getEnv('KRAFT_INSTAFEED_APP_ID') ?: ($instaCredentials['appId'] ?? '');
-        $appSecret = Environment::getEnv('KRAFT_INSTAFEED_APP_SECRET') ?: ($instaCredentials['appSecret'] ?? '');
-        $redirectUri = InstaAuthController::getAuthControllerRoute();
-
-        $instagram = new Instagram([
-            'appId' => $appId,
-            'appSecret' => $appSecret,
-            'redirectUri' => $redirectUri,
-        ]);
-        $instagram->setConnectTimeout((int) $this->config()->get('connect_timeout'));
-        $instagram->setTimeout((int) $this->config()->get('timeout'));
-
-        return $instagram;
     }
 
     public function getLoginURL(): string
     {
-        $instagram = $this->InstagramInstance();
+        $client = InstagramApiClient::fromConfig();
         $scopes = (array) Config::inst()->get(InstaAuthController::class, 'scopes');
 
-        return $instagram->getLoginUrl($scopes);
-    }
-
-    private function getLatestToken(): ?string
-    {
-        $latestAuthObj = InstaAuthObj::get()->first();
-        if (!$latestAuthObj) {
-            return null;
-        }
-
-        $agoSoft = date('Y-m-d H:i:s', strtotime('-30 days'));
-        $agoHard = date('Y-m-d H:i:s', strtotime('-60 days'));
-        $longLivedToken = $latestAuthObj->LongLivedToken;
-
-        if ($latestAuthObj->LastEdited < $agoSoft) {
-            if ($latestAuthObj->LastEdited < $agoHard) {
-                Injector::inst()->get(LoggerInterface::class)->info('Instagram token expired!');
-
-                return null;
-            } else {
-                // Check if token refresh should only happen in live environment
-                $refreshTokenJustInLive = $this->config()->get('refresh_token_just_in_live_env');
-                $shouldRefresh = !$refreshTokenJustInLive || Director::isLive();
-                if ($shouldRefresh) {
-                    try {
-                        $instagram = $this->InstagramInstance();
-                        $instagram->setAccessToken($longLivedToken);
-                        $refreshedToken = $instagram->refreshLongLivedToken($longLivedToken, true);
-                        $latestAuthObj->LongLivedToken = $longLivedToken = $refreshedToken->access_token;
-                        $latestAuthObj->write();
-                        Injector::inst()->get(LoggerInterface::class)->info('Instagram token refreshed successfully');
-                    } catch (Exception $e) {
-                        Injector::inst()->get(LoggerInterface::class)->error('Failed to refresh Instagram token: ' . $e->getMessage());
-
-                        return null;
-                    }
-                } else {
-                    Injector::inst()->get(LoggerInterface::class)->info('Instagram token refresh skipped (not in live environment)');
-                }
-            }
-        }
-
-        return $longLivedToken;
+        return $client->getLoginUrl($scopes);
     }
 
     public function getInstagramFeed(): ArrayData
     {
-        $cacheKey = (string) crc32(implode([$this->ID, $this->LastEdited, InstaAuthObj::get()->max('LastEdited')]));
-        $staleKey = $cacheKey . '_stale';
-        $cache = Injector::inst()->get(CacheInterface::class . '.InstagramCache');
-
-        if ($cache->has($cacheKey)) {
-            return $cache->get($cacheKey);
+        $authObj = InstaAuthObj::get()->first();
+        if (!$authObj || !$authObj->user_id) {
+            return ArrayData::create([
+                'Media' => ArrayList::create(),
+                'Profile' => ArrayData::create(),
+            ]);
         }
 
-        $r = ArrayData::create();
-        $ttl = null;
-        $errorTtl = (int) $this->config()->get('error_cache_lifetime');
-        $instagram = $this->InstagramInstance();
+        $posts = InstaPost::get()
+            ->filter([
+                'ParentID' => 0,
+                'InstagramUserID' => (string) $authObj->user_id,
+                'HasValidMedia' => true,
+            ])
+            ->sort('Timestamp DESC, SortOrder ASC');
 
-        if ($LatestToken = $this->getLatestToken()) {
-            try {
-                $instagram->setAccessToken($LatestToken);
-                $media = $instagram->getUserMedia($id = 'me', $this->Limit);
-
-                $mediaArrayList = ArrayList::create();
-                if (property_exists($media, 'data')) {
-                    foreach ($media->data as $mediaItem) {
-
-                        $mediaObjt = ArrayData::create();
-
-                        foreach ($mediaItem as $key => $value) {
-                            if (is_string($key) && is_string($value)) {
-                                $mediaObjt->{$key} = $value;
-                            }
-                        }
-
-                        if (property_exists($mediaItem, 'children') && count($mediaItem->children->data)) {
-                            $mediaChildrenArray = json_decode(json_encode($mediaItem->children->data), true); // object2array through json
-                            $mediaChildrenArrayList = ArrayList::create($mediaChildrenArray);
-                            $mediaObjt->Children = $mediaChildrenArrayList;
-                        }
-                        $mediaArrayList->push($mediaObjt);
-                    }
-
-                    $profile = $instagram->getUserProfile();
-                    $profileArray = json_decode(json_encode($profile), true); // object2array through json
-                    $profileArrayData = ArrayData::create($profileArray);
-
-                    $r->Media = $mediaArrayList;
-                    $r->Profile = $profileArrayData;
-                    $cache->set($staleKey, $r, 604800);
-                } else {
-                    Injector::inst()->get(LoggerInterface::class)->info('unexpected Instagram-API response!' . json_encode($media));
-                    $ttl = $errorTtl;
-                }
-            } catch (Exception $e) {
-                Injector::inst()->get(LoggerInterface::class)->error('Instagram API call failed: ' . $e->getMessage());
-                $ttl = $errorTtl;
-            }
-        } else {
-            Injector::inst()->get(LoggerInterface::class)->info('No valid Instagram token available');
-            $ttl = $errorTtl;
+        if ((int) $this->Limit > 0) {
+            $posts = $posts->limit((int) $this->Limit);
         }
 
-        if ($ttl !== null && $cache->has($staleKey)) {
-            $r = $cache->get($staleKey);
-        }
-
-        $cache->set($cacheKey, $r, $ttl);
-
-        return $r;
-    }
-
-    public static function flush(): void
-    {
-        Injector::inst()->get(CacheInterface::class . '.InstagramCache')->clear();
+        return ArrayData::create([
+            'Media' => $posts,
+            'Profile' => $authObj->toProfileArrayData(),
+        ]);
     }
 
     public function getType(): string

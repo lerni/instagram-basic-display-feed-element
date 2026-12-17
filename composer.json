@@ -14,8 +14,7 @@
   },
   "require": {
     "silverstripe/framework": "^6.0",
-    "dnadesign/silverstripe-elemental": "^6",
-    "espresso-dev/instagram-php": "^1"
+    "dnadesign/silverstripe-elemental": "^6"
   },
   "extra": {
     "installer-name": "instagram-feed"

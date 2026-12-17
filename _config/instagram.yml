@@ -5,12 +5,9 @@ SilverStripe\Control\Director:
   rules:
     '_instaauth/': 'Kraftausdruck\InstagramFeed\Control\InstaAuthController'
 
-SilverStripe\Core\Injector\Injector:
-  Psr\SimpleCache\CacheInterface.InstagramCache:
-    factory: SilverStripe\Core\Cache\CacheFactory
-    constructor:
-      defaultLifetime: 1200
-      namespace: "InstagramCache"
+SilverStripe\Assets\File:
+  extensions:
+    - Kraftausdruck\InstagramFeed\Extensions\InstagramFileExtension
 
 Kraftausdruck\InstagramFeed\Control\InstaAuthController:
   scopes:

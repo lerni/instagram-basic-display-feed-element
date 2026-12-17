@@ -13,5 +13,7 @@ de:
     LOGINURLFIELDDESCRIPTION: 'Der obige Button startet den automatischen OAuth-Prozess zur Token-Erstellung. Alternativ – wenn kein öffentlicher Endpunkt verfügbar ist (z. B. in einer lokalen Entwicklungsumgebung) – kann der Token manuell in der Facebook-App erstellt und direkt über das Grid unten eingetragen werden.'
     INSTAGRAMAUTHTOKENTITLE: 'Instagram Auth Token - das neueste wird verwendet'
     INSTAGRAMAUTHTOKENDESCRIPTION: 'Wenn kein Token vorhanden ist, wird ein Link angezeigt um ein Token zu generieren. Das Token wird automatisch erneuert, wenn es älter als 30 Tage ist.'
+    SYNCEDPOSTSTITLE: 'Synchronisierte Instagram-Posts'
+    SYNCEDPOSTSDESCRIPTION: 'Posts werden über den CLI/BuildTask "tasks:instagram-sync" synchronisiert (--purge entfernt alte Posts).'
     APIValuesMissing: 'API: {missing} fehlen.'
     OpenOnInstagram: 'Auf Instagram öffnen'

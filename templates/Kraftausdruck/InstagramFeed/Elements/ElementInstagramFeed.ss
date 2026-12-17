@@ -7,13 +7,13 @@
 		<div class="swiper-wrapper multiple">
 			<% loop $InstagramFeed.Media %>
 				<% if $media_type == "CAROUSEL_ALBUM" %>
-					<% if $Children.Count >= 1 %>
+					<% if $ValidChildren.Count >= 1 %>
 						<div class="swiper-slide">
 							<div class="swiper swiper-v" data-id="{$Pos}" id="insta-swiper-{$Pos}">
 								<div class="swiper-wrapper">
 					<% end_if %>
-					<% loop $Children %><%-- per default we show just one - may just incrase limit? --%>
-						<a class="swiper-slide $media_type.LowerCase" href="$permalink?img_index={$Pos}" target="_blank" rel="noopener" aria-label="<% if $Up.caption %>$Up.caption.LimitCharacters(80)<% else %><%t Kraftausdruck\InstagramFeed\Elements\ElementInstagramFeed.OpenOnInstagram 'Open on Instagram' %><% end_if %>">
+					<% loop $ValidChildren %><%-- per default we show just one - may just incrase limit? --%>
+						<a class="swiper-slide $media_type.LowerCase" href="$permalink?img_index={$SortOrder}" target="_blank" rel="noopener" aria-label="<% if $Up.caption %>$Up.caption.LimitCharacters(80)<% else %><%t Kraftausdruck\InstagramFeed\Elements\ElementInstagramFeed.OpenOnInstagram 'Open on Instagram' %><% end_if %>">
 							<figure>
 								<% if $media_type == "VIDEO" %>
 									<video muted poster="$thumbnail_url" autoplay loop playsinline>
@@ -29,7 +29,7 @@
 							</figure>
 						</a>
 					<% end_loop %>
-					<% if $Children.Count >= 1 %>
+					<% if $ValidChildren.Count >= 1 %>
 								</div>
 								<div class="swiper-pagination vertical" id="insta-vertical-swiper-pagination{$Pos}"></div>
 							</div>

@@ -1,5 +1,5 @@
 # Silverstripe instagram-basic-display-feed-element
-Instagram feed in a dnadesign/silverstripe-elemental-element. It utilizes [espresso-dev/instagram-php](https://github.com/espresso-dev/instagram-php) and caches the API-response for performance reasons. Since different scrapers lead to all sorts of problems - mostly cookie/session related, this module came to existence. `appId` & `appSecret` are stored in `yml`-config or `.env`, the rotating token in DB.
+Instagram feed in a dnadesign/silverstripe-elemental-element. It fetches posts and media files via a scheduled `BuildTask` (`tasks:instagram-sync`) and stores them locally as Silverstripe `InstaPost` `DataObject`s and `File`/`Image` assets. Frontend requests never call the Instagram API directly. `appId` & `appSecret` are stored in `yml`-config or `.env`, the rotating token in DB.
 
 [![License](https://img.shields.io/badge/License-BSD%203--Clause-blue.svg)](LICENSE)
 
@@ -12,12 +12,29 @@ Composer is the recommended way installing Silverstripe modules.
 ```
 composer require lerni/instagram-basic-display-feed-element
 ```
-* Run a `dev/build`
+* Run a `sake db:build --flush`
 
 ## Requirements
 * Silverstripe 6.x
 * dnadesign/silverstripe-elemental
-* espresso-dev/instagram-php 1.x
+
+## Synchronization (Cronjob / BuildTask)
+Posts, profile metadata and media files (images, videos, thumbnails) are synced locally into `assets/instagram-feed/` via:
+```bash
+php ./vendor/bin/sake tasks:instagram-sync
+```
+By default, only new posts/files are downloaded and existing ones are kept. To remove posts and orphaned assets that are no longer in the feed, pass `--purge`:
+```bash
+php ./vendor/bin/sake tasks:instagram-sync --purge
+```
+Optional `--limit=12` overrides the number of posts fetched from the API. `--purge` always inspects the complete feed and ignores `--limit` for the cleanup.
+
+Sync and purge are serialized with a database lock, so cron and the browser task do not run concurrently. This needs a database adapter with lock support (MySQL/MariaDB, PostgreSQL, SQL Server). Without it the task runs unlocked, so make sure `--purge` never overlaps with another run.
+
+Recommended cronjob (e.g. every 20 minutes):
+```cron
+*/20 * * * * cd /path/to/project && php ./vendor/bin/sake tasks:instagram-sync >/dev/null 2>&1
+```
 
 ## Configuration
 You'll need to set up a [FB App](https://developers.facebook.com/docs/instagram-platform) and set `appId` & `appSecret` ([Instagram not FB](https://stackoverflow.com/questions/60258144/invalid-platform-app-error-using-instagram-basic-display-api)). `redirectUri` will be `DYNAMICALLY-SET-HOST.TLD/_instaauth` but you can also set it explicitly with a domain per yml-config. Make sure to configure the correct values (e.g. dev-url) in your FB App! If no token is generated yet, you'll find a link to generate one in the settings tab of the element. The token 'll be renewed automatically (on request basis) if older than 30 days.

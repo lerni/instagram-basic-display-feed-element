@@ -5,13 +5,13 @@ namespace Kraftausdruck\InstagramFeed\Control;
 use Psr\Log\LoggerInterface;
 use SilverStripe\Control\Director;
 use SilverStripe\Core\Environment;
-use EspressoDev\Instagram\Instagram;
 use SilverStripe\Control\Controller;
 use SilverStripe\Core\Config\Config;
 use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Core\Injector\Injector;
 use SilverStripe\ORM\FieldType\DBHTMLText;
 use Kraftausdruck\InstagramFeed\Models\InstaAuthObj;
+use Kraftausdruck\InstagramFeed\Service\InstagramApiClient;
 
 class InstaAuthController extends Controller
 {
@@ -45,14 +45,14 @@ class InstaAuthController extends Controller
         $redirectUri = self::getAuthControllerRoute();
 
         try {
-            $instagram = new Instagram([
+            $instagram = new InstagramApiClient([
                 'appId' => $appId,
                 'appSecret' => $appSecret,
                 'redirectUri' => $redirectUri,
             ]);
 
-            $token = $instagram->getOAuthToken($request->getVar('code'), true);
-            $longLivedToken = $instagram->getLongLivedToken($token, true);
+            $token = $instagram->getOAuthToken((string) $request->getVar('code'));
+            $longLivedToken = $instagram->getLongLivedToken();
         } catch (\Exception $e) {
             Injector::inst()->get(LoggerInterface::class)->error('Instagram OAuth failed: ' . $e->getMessage());
 
@@ -65,6 +65,7 @@ class InstaAuthController extends Controller
 
         $authObj = InstaAuthObj::create();
         $authObj->LongLivedToken = (string) $longLivedToken->access_token;
+        $authObj->TokenRefreshedAt = date('Y-m-d H:i:s');
         $authObj->user_id = (string) $token->user_id;
         $authObj->write();
 
